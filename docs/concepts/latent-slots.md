@@ -48,4 +48,23 @@ LATENT_TERMS = [
 Its logs are `train/state_rms/<at>/<slot>_loss` and `_rms`; `encoder_output/` and
 `output_latent/` log the mean, std and largest magnitude of both states on metrics steps.
 
-No EQ-VAE or VA-VAE ships. They are expected to arrive as one view and one term.
+## Self alignment
+
+`self_vf` is VA-VAE's VF loss with the encoder output as its own teacher, held with no
+gradient. The student is the latent a `bottleneck` writes from it. Per cell, a 1x1 projection of
+the student (owned by the term, never exported) should point along the teacher, a marginal
+cosine `relu(1 - cos_margin - cos)`; per cell pair within an image, the student's cosine matrix
+should match the teacher's, `relu(|gap| - dist_margin)`. `center` removes each image's mean cell
+before the matrices, so a direction every cell shares does not flatten them.
+
+```python
+LATENT_TERMS = [
+    {"term": {"name": "self_vf", "cos_margin": 0.5, "dist_margin": 0.25, "center": True},
+     "weight": {"name": "fixed", "weight": 0.1}},
+]
+```
+
+Its logs are `train/self_vf/loss`, `cos_loss`, `dist_loss`, `cosine` and `dist_gap`.
+
+No EQ-VAE ships, and no VA-VAE with an external teacher. They are expected to arrive as one
+view and one term.

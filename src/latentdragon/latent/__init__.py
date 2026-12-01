@@ -5,6 +5,7 @@ from latentdragon.latent.context import LatentCtx
 
 # Teachers, terms and views with their registries; built-in terms register on import
 from latentdragon.latent.mae import MaskedImageTerm
+from latentdragon.latent.self_align import SelfAlignTerm
 from latentdragon.latent.state_terms import StateRms
 from latentdragon.latent.teachers import TEACHER, Teacher
 from latentdragon.latent.terms import LATENT_TERM, WEIGHTING, LatentTerm
@@ -23,5 +24,6 @@ __all__ = [
     "Teacher",
     # built-in terms
     "MaskedImageTerm",
+    "SelfAlignTerm",
     "StateRms",
 ]
