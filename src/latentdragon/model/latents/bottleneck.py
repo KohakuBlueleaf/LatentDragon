@@ -1,6 +1,7 @@
 """Bottleneck latents: encoder width down to the latent, the wrapped def, latent up to the
 decoder width, so encoder and decoder never see which latent sits between them."""
 
+import torch
 from optimfactory import mup_init
 from torch import Tensor, nn
 
@@ -17,7 +18,9 @@ class Bottleneck(TensorLatent):
     (identity, kl, vq, nested) works on `dim` channels and its latent is what gets stored. The
     down conv writes `dim` times the wrapped def's `input_factor` (twice for `kl`); `out_channels`
     None leaves out the up conv, so the decoder reads the latent itself. Both convs take the init
-    of the encoder and decoder 1x1s they replace. A nested def goes inside, so its masks act on
+    of the encoder and decoder 1x1s they replace. `split_head` gives the wrapped def's extra
+    channels (the logvar of `kl`) a conv of their own, `down_extra`, with the same init: the two
+    are then separate layers, which a per-layer weight patch can treat differently. A nested def goes inside, so its masks act on
     the latent before the up conv.
     """
 
@@ -27,6 +30,7 @@ class Bottleneck(TensorLatent):
         dim: int,
         out_channels: int | None = None,
         inner: str | dict = "identity",
+        split_head: bool = False,
         input: str = "h",
         output: str = "z",
     ):
@@ -35,10 +39,21 @@ class Bottleneck(TensorLatent):
         if isinstance(inner, dict) and inner.get("name") in ("vq", "nested"):
             defaults["dim"] = dim
         self.inner = build(inner, LATENT, **defaults)
-        self.down = nn.Conv2d(in_channels, dim * self.inner.input_factor, 1)
+        factor = self.inner.input_factor
+        self.down = nn.Conv2d(in_channels, dim * factor, 1)
         self.up = None if out_channels is None else nn.Conv2d(dim, out_channels, 1)
         mup_init([*self.down.parameters(), *(self.up.parameters() if self.up else ())])
         self.inner.init_from_encoder(self.down)
+
+        # Split head: the first `dim` rows stay in `down`, the rest move to `down_extra`
+        self.down_extra = None
+        if split_head and factor > 1:
+            whole, self.down = self.down, nn.Conv2d(in_channels, dim, 1)
+            self.down_extra = nn.Conv2d(in_channels, dim * (factor - 1), 1)
+            for name in ("weight", "bias"):
+                rows = getattr(whole, name).data
+                getattr(self.down, name).data.copy_(rows[:dim])
+                getattr(self.down_extra, name).data.copy_(rows[dim:])
 
     def __getattr__(self, name: str):
         # Capabilities of the wrapped def (codebook_size, quantizer, codes) show through
@@ -54,7 +69,10 @@ class Bottleneck(TensorLatent):
 
     def encode(self, raw: Tensor, offset: int) -> Encoded:
         """Down, then the wrapped def."""
-        return self.inner.encode(self.down(raw), offset)
+        lowered = self.down(raw)
+        if self.down_extra is not None:
+            lowered = torch.cat([lowered, self.down_extra(raw)], dim=1)
+        return self.inner.encode(lowered, offset)
 
     def read(self, value) -> Tensor:
         return self.inner.read(value)
