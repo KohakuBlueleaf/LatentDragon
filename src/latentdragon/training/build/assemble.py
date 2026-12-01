@@ -116,6 +116,7 @@ def build_task(k: dict, device):
         },
         aux_weights=k["AUX_WEIGHTS"],
         frozen=frozen_parts(model, k["FREEZE"]),
+        encoder_hold_step=k["FREEZE_ENCODER_AT"],
         lr_scales=k["LR_SCALES"],
         metrics_every=k["METRICS_EVERY"],
         usage_window=k["USAGE_WINDOW"],
@@ -125,6 +126,12 @@ def build_task(k: dict, device):
     # Memory/speed transforms, then move everything to the device.
     if k["GRAD_CKPT"] is True:
         apply_recompute(model)
+        apply_recompute(task.term_modules)
+    elif k["GRAD_CKPT"]:
+        # A list names the model parts to checkpoint, by module path
+        for path in k["GRAD_CKPT"]:
+            if not apply_recompute(model, [path]):
+                raise ValueError(f"GRAD_CKPT path {path!r} holds no block of the model")
     compile_parts((model.encoder, model.decoder, model.head))
     if k["COMPILE_LOSS"]:
         parts.objective.compile(**SETUP.kwargs())
@@ -137,12 +144,6 @@ def build_task(k: dict, device):
         critic.to(device, memory_format=layout)
     task.term_modules.to(device)
     _cast_to_policy(k, model, critic)
-        apply_recompute(task.term_modules)
-    elif k["GRAD_CKPT"]:
-        # A list names the model parts to checkpoint, by module path
-        for path in k["GRAD_CKPT"]:
-            if not apply_recompute(model, [path]):
-                raise ValueError(f"GRAD_CKPT path {path!r} holds no block of the model")
 
     # Bind kernels on the device, or on cpu when KERNELS is not auto.
     tuner.set_mode(k["KERNEL_TUNE"])

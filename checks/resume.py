@@ -3,7 +3,7 @@ on at a checkpoint (`RESUME_FRESH`) continues exactly like a run that had it idl
 """
 
 import torch
-from _tiny import SCRIPT, TINY_CRITIC, knobs, run_checks, run_dir_of, train
+from _tiny import SCRIPT, TINY_ARCH, TINY_CRITIC, knobs, run_checks, run_dir_of, train
 from safetensors.torch import load_file
 
 from latentdragon.training.callbacks.validation import CheckpointCallback
@@ -17,6 +17,13 @@ OPTIONS = dict(
     GAN_SCHEME={"name": "taming", "disc_start": 0},
     CRITIC=TINY_CRITIC,
 )
+
+# The tiny model with a KL latent: the encoder emits mean and logvar
+KL_ARCH = {
+    **TINY_ARCH,
+    "encoder": {**TINY_ARCH["encoder"], "out_channels": 8},
+    "latent": "kl",
+}
 
 
 def saved(run_dir, name: str) -> dict:
@@ -119,6 +126,39 @@ def fresh_parts_are_refused_when_wrong(folder) -> None:
             raise AssertionError(f"RESUME_FRESH={fresh} was accepted")
 
 
+def encoder_held_from_a_step_stops_moving(folder) -> None:
+    """`FREEZE_ENCODER_AT = 2`: two steps train everything, then the encoder and the latent
+    def's encode side stay bit for bit while the decoder keeps training with the critic; a
+    crashed run resumes into the same end."""
+    options = dict(
+        OPTIONS,
+        ARCH=KL_ARCH,
+        AUX_WEIGHTS={"kl": 1e-3},
+        CKPT_EVERY=1,
+        FREEZE_ENCODER_AT=2,
+    )
+    whole = train(knobs(folder / "whole", **options))
+    steps = sorted((whole / "checkpoints").glob("step_*"))
+    weights = [load_file(str(step / "trainable.safetensors")) for step in steps[-4:]]
+    held = [key for key in weights[0] if key.startswith("model.encoder.")]
+    free = [key for key in weights[0] if key.startswith("model.decoder.")]
+    assert held and free
+
+    # Step 2 still trains the encoder; steps 3 and 4 leave it alone
+    assert any(not torch.equal(weights[0][key], weights[1][key]) for key in held)
+    for later in weights[2:]:
+        for key in held:
+            assert torch.equal(weights[1][key], later[key]), key
+        assert any(not torch.equal(weights[1][key], later[key]) for key in free)
+
+    crashed = knobs(folder / "crashed", **options)
+    run_dir = run_dir_of(crashed)
+    crash_after_first_save(crashed)
+    run(dict(crashed, RESUME=str(run_dir)), str(SCRIPT))
+    for name in ("trainable.safetensors", "ema.safetensors"):
+        assert_identical(saved(whole, name), saved(run_dir, name))
+
+
 if __name__ == "__main__":
     run_checks(
         crashed_run_ends_like_an_uninterrupted_one,
@@ -126,4 +166,5 @@ if __name__ == "__main__":
         failed_save_keeps_the_last_good_checkpoint,
         critic_switched_on_at_a_checkpoint_matches_one_idle_from_the_start,
         fresh_parts_are_refused_when_wrong,
+        encoder_held_from_a_step_stops_moving,
     )

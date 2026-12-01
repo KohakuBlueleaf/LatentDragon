@@ -166,6 +166,11 @@ def latent_problems(k: dict, model) -> list[str]:
                 problems.append(
                     f"term {spec_name(spec['term'])} needs {part}, which FREEZE holds"
                 )
+        if k["FREEZE_ENCODER_AT"] > 0 and "encoder" in term.parts_of(kwargs):
+            problems.append(
+                f"term {spec_name(spec['term'])} needs the encoder, which "
+                "FREEZE_ENCODER_AT holds partway"
+            )
         if term.teacher is not None and term.teacher not in k["TEACHERS"]:
             problems.append(
                 f"term {spec_name(spec['term'])} needs teacher {term.teacher}"
@@ -186,11 +191,6 @@ def stage_problems(k: dict) -> list[str]:
     return problems
 
 
-def compile_problems(k: dict) -> list[str]:
-    """Compile settings that cannot run."""
-    problems = []
-    if k["COMPILE"] not in SCOPES:
-        problems.append(f"COMPILE {k['COMPILE']!r} is not one of {SCOPES}")
 def scale_problems(k: dict) -> list[str]:
     """The DragonScale patch needs its package and an image model."""
     if k["DRAGONSCALE"] is None:
@@ -203,6 +203,11 @@ def scale_problems(k: dict) -> list[str]:
     return problems
 
 
+def compile_problems(k: dict) -> list[str]:
+    """Compile settings that cannot run."""
+    problems = []
+    if k["COMPILE"] not in SCOPES:
+        problems.append(f"COMPILE {k['COMPILE']!r} is not one of {SCOPES}")
     if k["COMPILE_MODE"] == "reduce-overhead" and spec_name(k["REDUCER"]) == "bucketed":
         problems.append(
             "COMPILE_MODE reduce-overhead reuses memory that gradient views alias; "
@@ -254,7 +259,7 @@ def all_problems(k: dict, model) -> list[str]:
         *head_problems(k, model),
         *latent_problems(k, model),
         *stage_problems(k),
+        *scale_problems(k),
         *compile_problems(k),
         *data_problems(k),
     ]
-        *scale_problems(k),

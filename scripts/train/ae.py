@@ -31,6 +31,8 @@ INIT_FROM: str | None = (
     None  # weights for a new stage: a safetensors file or checkpoint folder
 )
 FREEZE: list[str] = []  # model paths held fixed, e.g. ["encoder", "latent", "decoder"]
+# From this step the encoder and the latent def's encode get no gradient; 0 never
+FREEZE_ENCODER_AT = 0
 
 # --- data ---
 TRAIN_SOURCES: list[dict] = []  # e.g. [{"name": "image_folder", "root": "..."}]

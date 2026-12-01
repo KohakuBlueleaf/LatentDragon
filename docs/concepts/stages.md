@@ -32,6 +32,18 @@ data position; the critic starts from its init with a fresh optimizer and its sc
 to the checkpoint's step. The run then continues bit for bit like one that had the critic idle
 until that step (`checks/resume.py`).
 
+To hold the encoder from a step on inside one run, set `FREEZE_ENCODER_AT`. From that step the
+encoder and the latent def's encode run without gradient, so their weights and the tokens stop
+moving while the decoder and head keep training, for example once the critic starts:
+
+```python
+FREEZE_ENCODER_AT = 50000
+```
+
+The held weights stay in the optimizer, the EMA and the checkpoint under their own keys, so a
+run resumes on either side of the step. Latent losses (`kl`, `vq`) stop counting once held, and
+latent terms that train the encoder are refused (`checks/resume.py`).
+
 Why the split: at VQ compression much of the output is generated, not reconstructed, and
 adversarial training has not been shown to help the latent. Separating them lets one latent
 serve many heads. A head registers in `HEAD`, names the objective it pairs with in its

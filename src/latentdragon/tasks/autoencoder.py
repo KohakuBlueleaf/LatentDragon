@@ -50,6 +50,7 @@ class AutoencoderParts:
     teachers: dict = field(default_factory=dict)
     aux_weights: dict = field(default_factory=dict)
     frozen: list = field(default_factory=list)
+    encoder_hold_step: int = 0
     lr_scales: dict = field(default_factory=dict)
     metrics_every: int = 1
     usage_window: float = 1000.0
@@ -91,6 +92,9 @@ class AutoencoderTask(Task):
         self._aux_of = self._no_aux if latent_held else self._live_aux
         decoder_held = id(self.model.decoder) in frozen_ids
         self._decode = no_grad_if(decoder_held and latent_held, self.model.decode)
+
+        # From this step on the encoder side runs without gradient; 0 never holds it
+        self._hold_step = parts.encoder_hold_step
 
         # Head call, with the pixel source when the head wants one
         self._render = self.model.head
@@ -222,8 +226,11 @@ class AutoencoderTask(Task):
         # Encode and decode the main view
         with ctx.timer.phase("encode"):
             offset = ctx.step + ctx.micro_index * tree.batch_size(x)
-            hidden = self._encoder(x)
-            encoded = self._serialize(hidden, offset)
+            # A held encoder side gets no gradient, so its weights and the tokens stop moving
+            held = 0 < self._hold_step <= ctx.step
+            with torch.set_grad_enabled(not held):
+                hidden = self._encoder(x)
+                encoded = self._serialize(hidden, offset)
         with ctx.timer.phase("decode"):
             fake, seed, nll, terms = self._seeded_fake(
                 x, encoded.latent, ctx.seed_scale
@@ -236,7 +243,7 @@ class AutoencoderTask(Task):
         if self.terms:
             latent.teacher = self._teacher_features(x)
         term_aux, term_logs = self._term_aux(latent) if self.terms else ([], {})
-        aux = self._aux_of(encoded) + term_aux
+        aux = ([] if held else self._aux_of(encoded)) + term_aux
         micros = [GanMicro(x, fake, seed, aux)]
 
         # Extra views, then the composed backward through the scheme
