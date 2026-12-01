@@ -17,6 +17,7 @@ from latentdragon.model import (
     configure,
 )
 from latentdragon.model.runtime.compile import SETUP
+from latentdragon.model.runtime.scale_patch import apply_scale_patch
 from latentdragon.objectives import OBJECTIVE
 from latentdragon.tasks import TASK, AutoencoderParts
 from latentdragon.tasks.freeze import frozen_parts
@@ -81,11 +82,21 @@ def build_task(k: dict, device):
     configure(k["COMPILE"], k["COMPILE_MODE"], k["COMPILE_DYNAMIC"], k["COMPILE_TUNE"])
     model = build_autoencoder(k["ARCH"])
 
+    # Unit rows and gains go in first, so INIT_FROM, EMA and the optimizer see the gains
+    if k["DRAGONSCALE"] is not None:
+        channels = k["ARCH"]["encoder"].get("in_channels", 3)
+        apply_scale_patch(model, k["DRAGONSCALE"], channels)
+
     # Seed weights from INIT_FROM unless a checkpoint of a resumed run supersedes them.
     resuming = k.get("RESUME") and latest(Path(k["RESUME"]) / "checkpoints")
     if k["INIT_FROM"] is not None and not resuming:
         report = load_partial(model, k["INIT_FROM"])
         refuse_frozen_missing(report, k["FREEZE"])
+        if any(key.endswith(".gain") for key in report["missing_keys"]):
+            raise ValueError(
+                "INIT_FROM holds stock weights but DRAGONSCALE is set: a patched run "
+                "starts from scratch or from a patched checkpoint"
+            )
 
     scheme = build(k["GAN_SCHEME"], GAN_SCHEME)
     allow_donated_buffers(not scheme.retained_backward)

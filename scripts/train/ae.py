@@ -68,6 +68,9 @@ ARCH = {
 }
 # True recomputes every block in the backward; a list only those under these model paths
 GRAD_CKPT: bool | list[str] = False  # e.g. ["encoder.stages.0", "decoder.stages.5"]
+DRAGONSCALE: dict | None = (
+    None  # dragonscale.patch_model options; None trains stock weights
+)
 COMPILE: Literal["off", "function", "module", "model"] = "off"
 COMPILE_MODE = "default"  # torch.compile mode
 COMPILE_DYNAMIC = False

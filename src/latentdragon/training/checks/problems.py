@@ -4,6 +4,7 @@ Areas that depend on the model take it built on the meta device and ask its part
 capabilities they declare, never for registry names.
 """
 
+import importlib.util
 from pathlib import Path
 
 from latentdragon.gan import CRITIC, GAN_SCHEME
@@ -190,6 +191,18 @@ def compile_problems(k: dict) -> list[str]:
     problems = []
     if k["COMPILE"] not in SCOPES:
         problems.append(f"COMPILE {k['COMPILE']!r} is not one of {SCOPES}")
+def scale_problems(k: dict) -> list[str]:
+    """The DragonScale patch needs its package and an image model."""
+    if k["DRAGONSCALE"] is None:
+        return []
+    problems = []
+    if importlib.util.find_spec("dragonscale") is None:
+        problems.append("DRAGONSCALE is set but dragonscale is not installed")
+    if k["ARCH"].get("domain", "image") != "image":
+        problems.append("DRAGONSCALE traces image models only")
+    return problems
+
+
     if k["COMPILE_MODE"] == "reduce-overhead" and spec_name(k["REDUCER"]) == "bucketed":
         problems.append(
             "COMPILE_MODE reduce-overhead reuses memory that gradient views alias; "
@@ -244,3 +257,4 @@ def all_problems(k: dict, model) -> list[str]:
         *compile_problems(k),
         *data_problems(k),
     ]
+        *scale_problems(k),

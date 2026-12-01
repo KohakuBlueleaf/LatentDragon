@@ -38,3 +38,22 @@ live outside every module and are never broadcast.
 
 `NoScaler`, `NoEMA`, `NoReducer` and `NoUsage` replace per-step checks. Gradient
 checkpointing and compile are applied at build time and keep state keys unchanged.
+
+## Scale patch
+
+`DRAGONSCALE` patches the model with [DragonScale](https://github.com/KohakuBlueleaf/DragonScale)
+at build time: every weight trains as unit rows, with a gain only where the loss sees the scale,
+so the hidden-state scales the loss cannot see stop drifting. The knob holds
+`dragonscale.patch_model` options; `None` trains stock weights.
+
+```python
+DRAGONSCALE = {"gains": "selective"}
+```
+
+The patch runs on the fresh model, before `INIT_FROM`, compile, EMA and the optimizer, and logs
+the free scales before and after. Gains are parameters of the patched layers, so checkpoints and
+the EMA hold the raw weights under their own keys plus `<layer>.gain`, and a run resumes as
+usual. `INIT_FROM` takes a patched checkpoint; stock weights are refused. The export script bakes
+a patched run back into stock weights of the same architecture and output
+(`model/runtime/scale_patch.py`, `checks/scale_patch.py`). Image models only; needs the `scale`
+extra.

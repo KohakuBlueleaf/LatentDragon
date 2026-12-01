@@ -14,6 +14,7 @@ from latentdragon.io.arch_json import upgrade_arch
 from latentdragon.io.export import save_diffusers, save_export
 from latentdragon.io.hf import save_pretrained
 from latentdragon.io.legacy import write_lightning, write_safetensors
+from latentdragon.model.runtime.scale_patch import baked_state
 from latentdragon.training.checkpoint.partial import checkpoint_weights
 
 CHECKPOINT = ""  # a checkpoints/step_XXXXXXXX folder
@@ -31,6 +32,9 @@ def main():
     config = json.loads((folder.parents[1] / "config.json").read_text("utf-8"))
     arch = upgrade_arch(config["ARCH"])
     state = checkpoint_weights(folder, USE_EMA)
+    # A DragonScale run saves raw weights and gains; exports hold the stock weights
+    if config.get("DRAGONSCALE") is not None:
+        state = baked_state(arch, state, config["DRAGONSCALE"])
     match FORM:
         case "native":
             save_export(TARGET, arch, state)
