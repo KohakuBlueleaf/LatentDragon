@@ -5,6 +5,9 @@ from collections.abc import Iterator
 import torch
 from torch.utils.data import DataLoader, Sampler
 
+# Keeps the worker seeds of different epochs apart for any rank count
+EPOCH_STRIDE = 1_000_003
+
 
 class EpochSampler(Sampler):
     """A rank's share of a seeded permutation, starting at a batch offset."""
@@ -49,10 +52,14 @@ def epoch_batches(
     """Endless `(batch, epoch, batches_consumed)`; full batches only."""
     sampler = EpochSampler(len(source), batch_size, rank, world, seed)
     sampler.set_position(epoch, batches)
+    # The loader seeds its workers from its own generator: starting an epoch, or resuming inside
+    # one, must not draw from the global stream the model's own sampling reads
+    generator = torch.Generator()
     loader = DataLoader(
         source,
         batch_size=batch_size,
         sampler=sampler,
+        generator=generator,
         num_workers=workers,
         pin_memory=pin_memory,
         drop_last=True,
@@ -62,6 +69,7 @@ def epoch_batches(
 
     # Roll over to the next epoch with a fresh permutation when one is exhausted
     while True:
+        generator.manual_seed(seed + rank + EPOCH_STRIDE * epoch)
         for batch in loader:
             batches += 1
             yield batch, epoch, batches
