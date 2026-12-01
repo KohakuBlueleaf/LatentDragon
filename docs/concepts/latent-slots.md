@@ -66,5 +66,32 @@ LATENT_TERMS = [
 
 Its logs are `train/self_vf/loss`, `cos_loss`, `dist_loss`, `cosine` and `dist_gap`.
 
+## Semantic JEPA
+
+`semantic_jepa` predicts the encoder output from itself. The image is encoded once, the feature
+grid is split per image into two complementary halves of `unit x unit` squares, and a transformer
+predictor (owned by the term, never exported) fills each hidden half from the visible one, so
+every cell is a target once. The loss is the channel-mean half squared error on hidden cells.
+
+`context_grad` and `target_grad` scale the gradient that reaches the encoder through the
+predictor's input and through the target: `(1, 0)` is forward, `(0, 1)` reverse, `(0, 0)` trains
+the predictor only. Both ramp in over `grad_ramp` steps from `grad_start`; the predictor trains
+at full strength from step 0.
+
+```python
+LATENT_TERMS = [
+    {"term": {"name": "semantic_jepa", "context_grad": 0.0, "target_grad": 1.0, "unit": 4,
+              "predictor": {"dim": 384, "depth": 6, "num_heads": 6, "ffn_dim": 1152},
+              "grad_ramp": 5000, "grad_every": 100}},
+]
+```
+
+Its logs are `train/jepa/loss`, `unexplained` (the loss against predicting each channel's mean)
+and `grad_share`. Every `grad_every` steps it also logs what each routing would send to the
+encoder output at full strength, next to reconstruction's gradient there:
+`{forward,reverse}_grad_norm`, `_grad_ratio` and `_grad_cosine`, and `recon_grad_norm`. The
+predictor shares the model's optimizer bundle, so its gradient counts in the bundle's clip norm
+(`checks/jepa.py`).
+
 No EQ-VAE ships, and no VA-VAE with an external teacher. They are expected to arrive as one
 view and one term.

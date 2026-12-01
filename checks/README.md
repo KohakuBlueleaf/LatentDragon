@@ -14,6 +14,7 @@ models and stop at the first failure.
 | `python checks/examples.py` | the slot contract, task, objective, latent defs | the paired video/audio and the keyframe/motion toys train, and a stored packed latent decodes like the live one |
 | `python checks/state_terms.py` | latent terms, task states, conv head, sample callback | the state RMS term matches a direct computation and trains; an fp32 head skips the 16-bit cast; each sample step writes a train-batch and a fixed-batch grid |
 | `python checks/unit_rows.py` | unit-row layers, the `mlp` or `res` block, norm `affine`, `init_writers` | rescaling raw rows leaves a unit-row block's output unchanged; gradients are tangent to the rows; only the writer has a gain; `writer_init="output"` moves to the gain; both block types train |
+| `python checks/jepa.py` | the `semantic_jepa` term, how the task hands states to latent terms | complementary half masks; no hidden value reaches the predictor; each routing sends the configured share to context and target; a run trains, logs both routings' gradients and resumes exactly |
 | `python checks/repo_rules.py` | package imports, or anything before a PR | file length, ASCII, in-function imports, import direction |
 
 A change that touches none of this needs none of them; adding a module does not affect resume.
