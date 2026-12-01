@@ -26,6 +26,7 @@ from latentdragon.model import build_autoencoder
 from latentdragon.model.families.latentmaid.encoders import LatentMaidEncoder
 from latentdragon.model.nn.blocks import BasicBlock
 from latentdragon.model.nn.layers import RMSNorm
+from latentdragon.model.runtime.recompute import apply_recompute
 
 # Three shuffle stages to f16, per-position norm, every block a plain `mlp`
 STAGES = [[4, 16, 32, 2], [2, 16, 32, 1], [2, 32, 64, 2]]
@@ -255,6 +256,74 @@ def term_trains_in_a_run(folder) -> None:
     assert not any("mask_token" in key for key in saved if key.startswith("model."))
 
 
+def recompute_keeps_the_masked_walk(folder) -> None:
+    """`GRAD_CKPT`'s recompute also wraps the masked walk and the MAE decoder, and leaves
+    the values and gradients of both bit for bit as they were."""
+    torch.manual_seed(0)
+    decoder = MaeDecoder(32, 16, dim=16, mlp=32, blocks=2).double()
+    random_head(decoder)
+    model = encoder()
+    x, keep = image_and_keep()
+
+    def grads():
+        for param in [*model.parameters(), *decoder.parameters()]:
+            param.grad = None
+        loss = masked_mse(
+            decoder(model.masked_features(x, keep), keep), patch_targets(x, 16), keep
+        )
+        loss.backward()
+        params = [*model.parameters(), *decoder.parameters()]
+        return loss.detach(), [
+            None if p.grad is None else p.grad.clone() for p in params
+        ]
+
+    plain_loss, plain = grads()
+    apply_recompute(model)
+    apply_recompute(decoder)
+    assert all("masked" in vars(b) for b in model.stages[0])
+    assert all("forward" in vars(b) for b in decoder.blocks)
+    loss, again = grads()
+    assert torch.equal(loss, plain_loss)
+    for first, second in zip(plain, again):
+        assert (first is None) == (second is None)
+        assert first is None or torch.equal(first, second)
+
+
+def recompute_takes_a_list_of_parts(folder) -> None:
+    """A path list checkpoints only the blocks under it, with the same values and gradients;
+    a run takes the list as `GRAD_CKPT` and refuses a path that holds no block."""
+    torch.manual_seed(0)
+    model = build_autoencoder(F16_ARCH)
+    x = torch.randn(2, 3, 32, 32)
+
+    def grads():
+        model.zero_grad()
+        model({"x": x})[0]["x"].square().mean().backward()
+        return [p.grad.clone() for p in model.parameters() if p.grad is not None]
+
+    plain = grads()
+    assert apply_recompute(model, ["decoder.stages.0"]) == 1
+    wrapped = [name for name, m in model.named_modules() if "forward" in vars(m)]
+    assert wrapped == ["decoder.stages.0.0"], wrapped
+    for first, second in zip(plain, grads()):
+        assert torch.equal(first, second)
+
+    base = dict(
+        ARCH=F16_ARCH,
+        SIZE=32,
+        TRAIN_SOURCES=[
+            {"name": "image_folder", "root": write_images(folder / "d32", size=32)}
+        ],
+    )
+    train(knobs(folder / "ok", GRAD_CKPT=["encoder", "decoder.stages.1"], **base))
+    try:
+        train(knobs(folder / "bad", GRAD_CKPT=["decoder.stages.9"], **base))
+    except ValueError as err:
+        assert "holds no block" in str(err), err
+    else:
+        raise AssertionError("a path without blocks was accepted")
+
+
 if __name__ == "__main__":
     run_checks(
         full_keep_is_forward,
@@ -268,4 +337,6 @@ if __name__ == "__main__":
         head_starts_at_zero,
         term_keeps_model_parameters,
         term_trains_in_a_run,
+        recompute_keeps_the_masked_walk,
+        recompute_takes_a_list_of_parts,
     )

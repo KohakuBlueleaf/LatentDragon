@@ -47,7 +47,10 @@ WIRE_DTYPES = {None: None, "bf16": torch.bfloat16, "fp16": torch.float16}
 def _terms(k: dict) -> list:
     """`(term, weighting)` pairs for every `LATENT_TERMS` entry; no weight means fixed 1."""
     return [
-        (build(spec["term"], LATENT_TERM), build(spec.get("weight", "fixed"), WEIGHTING))
+        (
+            build(spec["term"], LATENT_TERM),
+            build(spec.get("weight", "fixed"), WEIGHTING),
+        )
         for spec in k["LATENT_TERMS"]
     ]
 
@@ -109,7 +112,7 @@ def build_task(k: dict, device):
     task = TASK.get("autoencoder")(parts)
 
     # Memory/speed transforms, then move everything to the device.
-    if k["GRAD_CKPT"]:
+    if k["GRAD_CKPT"] is True:
         apply_recompute(model)
     compile_parts((model.encoder, model.decoder, model.head))
     if k["COMPILE_LOSS"]:
@@ -123,6 +126,12 @@ def build_task(k: dict, device):
         critic.to(device, memory_format=layout)
     task.term_modules.to(device)
     _cast_to_policy(k, model, critic)
+        apply_recompute(task.term_modules)
+    elif k["GRAD_CKPT"]:
+        # A list names the model parts to checkpoint, by module path
+        for path in k["GRAD_CKPT"]:
+            if not apply_recompute(model, [path]):
+                raise ValueError(f"GRAD_CKPT path {path!r} holds no block of the model")
 
     # Bind kernels on the device, or on cpu when KERNELS is not auto.
     tuner.set_mode(k["KERNEL_TUNE"])

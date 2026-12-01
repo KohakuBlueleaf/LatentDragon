@@ -66,7 +66,8 @@ ARCH = {
         "act": "mish",
     },
 }
-GRAD_CKPT = False
+# True recomputes every block in the backward; a list only those under these model paths
+GRAD_CKPT: bool | list[str] = False  # e.g. ["encoder.stages.0", "decoder.stages.5"]
 COMPILE: Literal["off", "function", "module", "model"] = "off"
 COMPILE_MODE = "default"  # torch.compile mode
 COMPILE_DYNAMIC = False
