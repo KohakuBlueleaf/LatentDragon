@@ -1,4 +1,6 @@
-"""Resume and checkpoint behavior: an interrupted run continues exactly."""
+"""Resume and checkpoint behavior: an interrupted run continues exactly, and a critic switched
+on at a checkpoint (`RESUME_FRESH`) continues exactly like a run that had it idle all along.
+"""
 
 import torch
 from _tiny import SCRIPT, TINY_CRITIC, knobs, run_checks, run_dir_of, train
@@ -83,9 +85,45 @@ def failed_save_keeps_the_last_good_checkpoint(folder) -> None:
     assert latest(checkpoints).name == "step_00000001"
 
 
+def critic_switched_on_at_a_checkpoint_matches_one_idle_from_the_start(folder) -> None:
+    """GAN from step 2 of a plain run's checkpoint ends bit for bit like a GAN run with
+    `disc_start=2`: fresh critic init, fresh optimizer, its schedule caught up."""
+    gan = dict(OPTIONS, GAN_SCHEME={"name": "taming", "disc_start": 2})
+    whole = train(knobs(folder / "whole", **gan))
+
+    plain = knobs(folder / "branch", **dict(OPTIONS, GAN_SCHEME="none", CRITIC=None))
+    run_dir = run_dir_of(plain)
+    crash_after_first_save(plain)
+    branched = dict(
+        knobs(folder / "branch", **gan),
+        RESUME=str(run_dir),
+        RESUME_FRESH=["critic"],
+        RESUME_IGNORE=["GAN_SCHEME", "CRITIC"],
+    )
+    run(branched, str(SCRIPT))
+
+    for name in ("trainable.safetensors", "ema.safetensors"):
+        assert_identical(saved(whole, name), saved(run_dir, name))
+
+
+def fresh_parts_are_refused_when_wrong(folder) -> None:
+    """A fresh part the checkpoint already holds, or one that names nothing, is refused."""
+    values = knobs(folder, **OPTIONS)
+    run_dir = train(values)
+    for fresh, message in ((["critic"], "already holds"), (["critc"], "no saved part")):
+        try:
+            run(dict(values, RESUME=str(run_dir), RESUME_FRESH=fresh), str(SCRIPT))
+        except ValueError as err:
+            assert message in str(err), err
+        else:
+            raise AssertionError(f"RESUME_FRESH={fresh} was accepted")
+
+
 if __name__ == "__main__":
     run_checks(
         crashed_run_ends_like_an_uninterrupted_one,
         changed_knob_is_refused_on_resume,
         failed_save_keeps_the_last_good_checkpoint,
+        critic_switched_on_at_a_checkpoint_matches_one_idle_from_the_start,
+        fresh_parts_are_refused_when_wrong,
     )

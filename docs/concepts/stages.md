@@ -25,6 +25,13 @@ new names.
 counts, and refuses to leave a frozen part unset. A staged run resumes with `RESUME`;
 `INIT_FROM` is skipped once a checkpoint exists under `RESUME`.
 
+To switch a critic on partway through a run, branch instead of restarting: copy the run's
+checkpoint into a new run folder, resume it with the GAN knobs set, `RESUME_FRESH = ["critic"]`
+and the changed knobs in `RESUME_IGNORE`. The model keeps its weights, optimizer, schedule and
+data position; the critic starts from its init with a fresh optimizer and its schedule stepped
+to the checkpoint's step. The run then continues bit for bit like one that had the critic idle
+until that step (`checks/resume.py`).
+
 Why the split: at VQ compression much of the output is generated, not reconstructed, and
 adversarial training has not been shown to help the latent. Separating them lets one latent
 serve many heads. A head registers in `HEAD`, names the objective it pairs with in its

@@ -128,10 +128,20 @@ class CheckpointManager:
         for old in [p for p in done if not p.name.endswith(".partial")][: -self.keep]:
             shutil.rmtree(old)
 
-    def restore(self, path: Path, state, modules, bundles, ema) -> dict:
-        """Load a checkpoint into live objects; returns its `state.json` payload."""
+    def restore(self, path: Path, state, modules, bundles, ema, fresh=()) -> dict:
+        """Load a checkpoint into live objects; returns its `state.json` payload.
+
+        `fresh` names saved parts this launch adds, such as a critic switched on after the
+        checkpoint: the checkpoint must not hold them, they keep their init and a fresh
+        optimizer, and their schedule is stepped to the checkpoint's step, where a run that
+        had them all along but left them idle would have it.
+        """
         path = Path(path)
         payload = json.loads((path / "state.json").read_text(encoding="utf-8"))
+
+        unknown = set(fresh) - set(modules)
+        if unknown:
+            raise ValueError(f"RESUME_FRESH names no saved part: {sorted(unknown)}")
 
         # Module weights, split back out by their name prefix.
         tensors = upgrade_keys(load_file(str(path / "trainable.safetensors")), "model.")
@@ -142,12 +152,27 @@ class CheckpointManager:
                 for k, v in tensors.items()
                 if k.startswith(prefix)
             }
+            if name in fresh:
+                if sub:
+                    raise ValueError(
+                        f"RESUME_FRESH lists {name!r}, but {path} already holds it"
+                    )
+                continue
             module.load_state_dict(sub, strict=True)
 
         # Optimizer bundles and EMA shadow.
         optim = torch.load(path / "optim.pt", map_location="cpu", weights_only=True)
         for name, bundle in bundles.items():
-            bundle.load_state_dict(optim[name])
+            if name not in fresh:
+                bundle.load_state_dict(optim[name])
+                continue
+            if name in optim:
+                raise ValueError(
+                    f"RESUME_FRESH lists {name!r}, but {path} has its optimizer"
+                )
+            # The idle steps a run with this part all along would have scheduled
+            for _ in range(payload["step"]):
+                bundle.schedule.step()
         ema_path = path / "ema.safetensors"
         if ema_path.exists():
             ema.load_state_dict(

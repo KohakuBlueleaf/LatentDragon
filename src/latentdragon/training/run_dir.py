@@ -9,6 +9,7 @@ from pathlib import Path
 DRIFT_IGNORED = {
     "RESUME",
     "RESUME_IGNORE",
+    "RESUME_FRESH",
     "RUN_ID",
     "INIT_FROM",
     "WANDB_RUN_ID",

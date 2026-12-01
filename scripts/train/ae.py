@@ -26,6 +26,7 @@ SUMMARY_DEPTH = 2  # module summary rows down to this depth; 1 is Lightning's de
 DIST_TIMEOUT_HOURS = 4
 RESUME: str | None = None  # a run folder to continue
 RESUME_IGNORE: list[str] = []  # knobs allowed to differ on resume
+RESUME_FRESH: list[str] = []  # saved parts new since the checkpoint, e.g. a critic
 INIT_FROM: str | None = (
     None  # weights for a new stage: a safetensors file or checkpoint folder
 )

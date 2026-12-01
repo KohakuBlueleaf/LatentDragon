@@ -195,7 +195,7 @@ def _restore(k, run_dir, manager, state, task, bundles, ema, rank) -> None:
     found = latest(run_dir / "checkpoints")
     if found is None:
         return
-    manager.restore(found, state, task.saved_modules(), bundles, ema)
+    manager.restore(found, state, task.saved_modules(), bundles, ema, k["RESUME_FRESH"])
     if rank == 0:
         JsonlSink(run_dir / "metrics.jsonl").truncate_after(state.step)
 
